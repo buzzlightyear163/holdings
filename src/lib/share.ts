@@ -1,7 +1,6 @@
 import { CONFIG, TREASURY } from "../config";
 import { isOnCurve } from "./curve";
 import { rpc } from "./rpc";
-import { tokenBalances } from "./treasury";
 
 export type Eligible = { method: "all-holders" | "estimate"; supply: number; eligible: number; holders?: number };
 
@@ -34,7 +33,9 @@ export async function fetchEligible(): Promise<Eligible> {
   return { method: "estimate", supply, eligible: Math.max(1, supply - excluded) };
 }
 
+type MintAcc = { value: { account: { data: { parsed: { info: { tokenAmount: { uiAmountString: string } } } } } }[] };
+
 export async function walletHoldings(wallet: string): Promise<number> {
-  const b = await tokenBalances(wallet);
-  return b.get(CONFIG.ca) ?? 0;
+  const r = await rpc<MintAcc>("getTokenAccountsByOwner", [wallet, { mint: CONFIG.ca }, { encoding: "jsonParsed", commitment: "confirmed" }]);
+  return r.value.reduce((s, a) => s + Number(a.account.data.parsed.info.tokenAmount.uiAmountString || 0), 0);
 }

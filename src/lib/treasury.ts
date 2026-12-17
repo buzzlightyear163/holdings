@@ -1,5 +1,6 @@
 import { CONFIG } from "../config";
 import { fetchTokens, isSingleStock, splitName, type JupToken } from "./jup";
+import { isOnCurve } from "./curve";
 import { mapLimit, rpc, TOKEN_2022, TOKEN_PROGRAM, USDC, WSOL } from "./rpc";
 
 /* ------------------------------------------------------------------ */
@@ -105,7 +106,9 @@ export async function fetchActivity(owner: string, limit = 60): Promise<Activity
     if (!tx?.meta) return;
     const keys = tx.transaction.message.accountKeys.map((k) => k.pubkey);
     const idx = keys.indexOf(owner);
-    const solDelta = idx >= 0 ? (tx.meta.postBalances[idx] - tx.meta.preBalances[idx]) / 1e9 : 0;
+    // SOL change for the treasury, with the network fee added back so fees never look like a buy.
+    const fee = idx === 0 ? tx.meta.fee : 0;
+    const solDelta = idx >= 0 ? (tx.meta.postBalances[idx] - tx.meta.preBalances[idx] + fee) / 1e9 : 0;
     const deltas = tokenDeltas(tx.meta);
     for (const k of deltas.keys()) mints.add(k.split("|")[1]);
     raw.push({ sig: ok[i].signature, time: (tx.blockTime ?? ok[i].blockTime ?? 0) * 1000, deltas, solDelta });
@@ -130,15 +133,18 @@ export async function fetchActivity(owner: string, limit = 60): Promise<Activity
       if (!isStock(m)) continue;
       const d = mine(m);
       const symbol = info.get(m)!.symbol;
-      if (d > 0 && (spentSol > 0.0005 || spentUsdc > 0)) {
+      if (d > 0 && (spentSol > 0.001 || spentUsdc > 0.01)) {
+        // Buy: the treasury got the stock and paid SOL or USDC for it.
         buys.push({ kind: "buy", sig: r.sig, time: r.time, mint: m, symbol, amount: d, spentSol: Math.max(0, spentSol), spentUsdc: Math.max(0, spentUsdc) });
-      } else if (d < 0) {
+      } else if (d < 0 && spentSol > -0.001 && spentUsdc > -0.01) {
+        // Payout: the stock left the treasury, landed in normal holder wallets, and nothing came back.
+        // A sell (stock out, SOL or USDC in, pool on the other side) is not counted.
         let recipients = 0;
         for (const [k, v] of r.deltas) {
           const [o, mm] = k.split("|");
-          if (mm === m && o !== owner && v > 0) recipients++;
+          if (mm === m && o !== owner && v > 0 && isOnCurve(o)) recipients++;
         }
-        payouts.push({ kind: "payout", sig: r.sig, time: r.time, mint: m, symbol, amount: -d, recipients });
+        if (recipients > 0) payouts.push({ kind: "payout", sig: r.sig, time: r.time, mint: m, symbol, amount: -d, recipients });
       }
     }
   }

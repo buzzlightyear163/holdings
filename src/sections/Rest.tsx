@@ -180,11 +180,12 @@ export function Portfolio() {
   const a = activity.data;
   const total = h?.value || 0;
   const spentSol = a?.buys.reduce((s, b) => s + b.spentSol, 0) ?? 0;
+  const spentUsdc = a?.buys.reduce((s, b) => s + b.spentUsdc, 0) ?? 0;
   const buy = nextUtc(CONFIG.buyTimeUTC, now);
   const stats: [string, string][] = [
     ["Holdings value", t && h ? usd(h.value) : "$0"],
     ["Cash", t && h ? `${h.sol.toFixed(3)} SOL` : "—"],
-    ["Spent on stocks", t && a ? `${spentSol.toFixed(2)} SOL` : "0 SOL"],
+    ["Spent on stocks", t && a ? (spentSol === 0 && spentUsdc > 0 ? `${spentUsdc.toFixed(2)} USDC` : `${spentSol.toFixed(2)} SOL`) : "0 SOL"],
     ["Payouts sent", t && a ? String(a.payouts.length) : "0"],
   ];
   return (
@@ -317,7 +318,7 @@ export function Buys() {
                           <Chip s={b.symbol} />
                         </td>
                         <td className="hidden py-2.5 text-right text-ink sm:table-cell">{qty(b.amount)}</td>
-                        <td className="py-2.5 text-right text-ink">{b.spentSol > 0 ? `${b.spentSol.toFixed(3)} SOL` : `${b.spentUsdc.toFixed(2)} USDC`}</td>
+                        <td className="py-2.5 text-right text-ink">{b.spentSol >= 0.001 ? `${b.spentSol.toFixed(3)} SOL` : `${b.spentUsdc.toFixed(2)} USDC`}</td>
                         <td className="py-2.5 pl-6 pr-4 text-right">
                           <Tx sig={b.sig} />
                         </td>
@@ -446,7 +447,7 @@ export function YourShare() {
       const [bal, el] = await Promise.all([walletHoldings(w), fetchEligible()]);
       setRes({ wallet: w, bal, el });
     } catch {
-      setErr("Solana RPC didn't answer. Try again in a few seconds.");
+      setErr("Couldn't read the holders from Solana right now. Try again in a few seconds.");
     } finally {
       setBusy(false);
     }
