@@ -96,7 +96,7 @@ export async function fetchActivity(owner: string, limit = 60): Promise<Activity
   const sigs = await rpc<{ signature: string; err: unknown; blockTime: number | null }[]>("getSignaturesForAddress", [owner, { limit }]);
   const ok = sigs.filter((s) => !s.err);
   const txs = await mapLimit(ok, 4, (s) =>
-    rpc<ParsedTx | null>("getTransaction", [s.signature, { encoding: "jsonParsed", maxSupportedTransactionVersion: 0, commitment: "confirmed" }]).catch(() => null),
+    rpc<ParsedTx | null>("getTransaction", [s.signature, { encoding: "jsonParsed", maxSupportedTransactionVersion: 1, commitment: "confirmed" }]).catch(() => null),
   );
 
   const raw: { sig: string; time: number; deltas: Map<string, number>; solDelta: number }[] = [];
